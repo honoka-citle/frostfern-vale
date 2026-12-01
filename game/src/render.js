@@ -63,12 +63,14 @@ export function createRenderer(canvas) {
     // Resource nodes, sorted by y with buildings and creatures later.
     const drawables = [];
     for (const node of world.nodes) drawables.push({ y: node.y, kind: 'node', ref: node });
+    for (const d of state.drift) drawables.push({ y: d.y, kind: 'drift', ref: d });
     for (const b of state.buildings) drawables.push({ y: b.y, kind: 'building', ref: b });
     for (const beast of state.beasts) drawables.push({ y: beast.y, kind: 'beast', ref: beast });
     drawables.push({ y: state.player.y, kind: 'player', ref: state.player });
     drawables.sort((a, b) => a.y - b.y);
     for (const item of drawables) {
       if (item.kind === 'node') drawNode(item.ref, cam, t);
+      else if (item.kind === 'drift') drawDrift(item.ref, cam, t);
       else if (item.kind === 'building') drawBuilding(item.ref, cam, t, dark);
       else if (item.kind === 'beast') drawBeast(item.ref, cam, t);
       else drawPlayer(item.ref, cam, t, state);
@@ -142,6 +144,34 @@ export function createRenderer(canvas) {
       ctx.fillStyle = '#b5894a';
       for (const off of [-6, 10]) { ctx.beginPath(); ctx.ellipse(x + off + sway * 1.6, y - 40 - Math.abs(off), 4, 10, 0, 0, Math.PI * 2); ctx.fill(); }
     }
+  }
+
+  function drawDrift(d, cam, t) {
+    const x = d.x - cam.x; const y = d.y - cam.y;
+    if (x < -60 || y < -60 || x > VIEW_WIDTH + 60 || y > VIEW_HEIGHT + 60) return;
+    const bob = Math.sin(t * 2 + d.wobble) * 1.6;
+    ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.beginPath(); ctx.ellipse(x, y + 9, 22, 7, 0, 0, Math.PI * 2); ctx.fill();
+    if (d.kind === 'crate') {
+      ctx.fillStyle = '#9a743f'; ctx.fillRect(x - 17, y - 16 + bob, 34, 26);
+      ctx.fillStyle = '#b5894a'; ctx.fillRect(x - 17, y - 16 + bob, 34, 8);
+      ctx.strokeStyle = '#6d4c2f'; ctx.lineWidth = 3; ctx.strokeRect(x - 17, y - 16 + bob, 34, 26);
+      ctx.beginPath(); ctx.moveTo(x - 17, y - 16 + bob); ctx.lineTo(x + 17, y + 10 + bob); ctx.moveTo(x + 17, y - 16 + bob); ctx.lineTo(x - 17, y + 10 + bob); ctx.stroke();
+    } else if (d.kind === 'barrel') {
+      ctx.fillStyle = '#7d5a33'; ctx.beginPath(); ctx.ellipse(x, y - 2 + bob, 15, 19, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#96703f'; ctx.beginPath(); ctx.ellipse(x, y - 4 + bob, 13, 16, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#4c3a22'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(x - 14, y - 12 + bob); ctx.lineTo(x + 14, y - 12 + bob); ctx.moveTo(x - 15, y + 6 + bob); ctx.lineTo(x + 15, y + 6 + bob); ctx.stroke();
+    } else {
+      ctx.save(); ctx.translate(x, y - 4 + bob); ctx.rotate(0.5 + Math.sin(d.wobble) * 0.2);
+      ctx.fillStyle = '#3f8f7a'; ctx.fillRect(-6, -14, 12, 26);
+      ctx.fillStyle = '#55b394'; ctx.fillRect(-6, -14, 5, 26);
+      ctx.fillStyle = '#c9a86a'; ctx.fillRect(-3, -19, 6, 6);
+      ctx.restore();
+    }
+    // A small glint so the eye catches it on the shore.
+    const glint = 0.5 + 0.5 * Math.sin(t * 3 + d.wobble * 2);
+    ctx.fillStyle = `rgba(255, 246, 190, ${0.35 + 0.4 * glint})`;
+    ctx.beginPath(); ctx.arc(x + 12, y - 20 + bob, 3, 0, Math.PI * 2); ctx.fill();
   }
 
   function drawBuilding(b, cam, t) {

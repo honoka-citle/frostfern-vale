@@ -49,9 +49,11 @@ export function createGame(rng) {
     builtTotal: 0,
     kills: 0,
     buildings: [],
+    drift: [],
+    driftOpened: 0,
     beasts: [],
     floaters: [],
-    message: 'Gather wood, stone and berries before dusk. Press E near a tree, rock, bush or reeds.',
+    message: 'Gather before dusk (E near trees, rocks, bushes, reeds) — and check the pond shores: drift washes up there.',
     messageTimer: 7,
     over: false,
     survivedDays: 0,
@@ -95,9 +97,54 @@ export function createGame(rng) {
     return Object.entries(cost).map(([k, v]) => `${v} ${k}`).join(' + ');
   }
 
+  // Drift: crates, barrels and bottles the ponds wash ashore in the
+  // night and after rain. What is inside is never the same twice.
+  function spawnDrift(count) {
+    let spawned = 0;
+    for (let i = 0; i < count && state.drift.length < 6; i += 1) {
+      const pond = rng.pick(world.ponds);
+      const angle = rng.range(0, Math.PI * 2);
+      const stretch = rng.range(1.07, 1.22);
+      const x = Math.max(36, Math.min(WORLD_WIDTH - 36, pond.x + Math.cos(angle) * pond.rx * stretch));
+      const y = Math.max(36, Math.min(WORLD_HEIGHT - 36, pond.y + Math.sin(angle) * pond.ry * stretch));
+      if (isInPond(world, x, y)) continue;
+      if (state.drift.some((d) => Math.hypot(d.x - x, d.y - y) < 60)) continue;
+      state.drift.push({ x, y, kind: rng.pick(['crate', 'crate', 'barrel', 'barrel', 'bottle']), wobble: rng.range(0, 6) });
+      spawned += 1;
+    }
+    return spawned;
+  }
+
+  function openDrift(drift, audio) {
+    const loot = [];
+    const give = (item, n) => { if (n > 0) { state.inventory[item] += n; state.gatheredTotal += n; loot.push(`+${n} ${item}`); } };
+    if (drift.kind === 'crate') {
+      give('wood', rng.int(2, 4)); give('stone', rng.int(0, 2));
+      if (rng.chance(0.3)) give('fiber', rng.int(1, 2));
+    } else if (drift.kind === 'barrel') {
+      give('berry', rng.int(2, 3)); give('fiber', rng.int(1, 2));
+      if (rng.chance(0.25)) { state.inventory.meal += 1; state.gatheredTotal += 1; loot.push('+1 stew (sealed!)'); }
+    } else {
+      // A corked bottle: a little food, and once in a while a whole meal.
+      if (rng.chance(0.35)) { state.inventory.meal += 1; state.gatheredTotal += 1; loot.push('+1 stew (bottled!)'); }
+      else give('berry', rng.int(1, 3));
+    }
+    state.drift.splice(state.drift.indexOf(drift), 1);
+    state.driftOpened += 1;
+    addFloater(drift.x, drift.y - 42, loot.join('  '), '#a8ecff');
+    if (audio) audio.pickup();
+    setMessage(`The washed-up ${drift.kind} held: ${loot.join(', ')}. You never know what the ponds will bring.`, 3.4);
+  }
+
   function gather(audio) {
     const p = state.player;
     if (p.gatherTimer > 0) return;
+    let nearDrift = null; let nearDriftDist = GATHER_RANGE + 22;
+    for (const d of state.drift) {
+      const dist = Math.hypot(d.x - p.x, d.y - p.y);
+      if (dist < nearDriftDist) { nearDrift = d; nearDriftDist = dist; }
+    }
+    if (nearDrift) { p.gatherTimer = GATHER_COOLDOWN; openDrift(nearDrift, audio); return; }
     const node = nearestNode(GATHER_RANGE + 22);
     if (!node) { setMessage('Nothing to gather here — move closer to a tree, rock, berry bush or reeds.', 2.4); return; }
     p.gatherTimer = GATHER_COOLDOWN;
@@ -195,7 +242,9 @@ export function createGame(rng) {
     state.cycle += dt / DAY_LENGTH_SECONDS;
     if (state.cycle >= 1) {
       state.cycle -= 1; state.day += 1; state.survivedDays += 1;
-      setMessage(`Dawn of Day ${state.day}. You survived the night!`, 5);
+      const washed = spawnDrift(rng.int(1, 3));
+      if (washed > 0) setMessage(`Dawn of Day ${state.day}. You survived — and the ponds washed up ${washed} piece${washed > 1 ? 's' : ''} of drift in the night. Open it with E.`, 5);
+      else setMessage(`Dawn of Day ${state.day}. You survived the night!`, 5);
       if (audio) audio.dawn();
     }
     state.phase = phaseAt(state.cycle);
@@ -206,9 +255,11 @@ export function createGame(rng) {
     // Weather: clear spells and rain showers drift through the valley.
     state.weatherTimer -= dt;
     if (state.weatherTimer <= 0) {
-      state.weather = state.weather === 'rain' ? 'clear' : (rng.chance(0.45) ? 'rain' : 'clear');
+      const wasRain = state.weather === 'rain';
+      state.weather = wasRain ? 'clear' : (rng.chance(0.45) ? 'rain' : 'clear');
       state.weatherTimer = rng.range(20, 42);
       if (state.weather === 'rain') setMessage('Rain sweeps the vale. Berry bushes thrive, but the cold bites harder far from a fire.', 3.5);
+      else if (wasRain && rng.chance(0.65) && spawnDrift(1) > 0) setMessage('The rain has eased — and washed fresh drift onto a pond shore somewhere.', 3.5);
     }
     state.rain += ((state.weather === 'rain' ? 1 : 0) - state.rain) * Math.min(1, dt * 0.7);
 
@@ -293,9 +344,10 @@ export function createGame(rng) {
     for (const f of state.floaters) { f.y -= 34 * dt; f.life -= dt; }
     state.floaters = state.floaters.filter((f) => f.life > 0);
 
-    state.score = state.survivedDays * 150 + state.gatheredTotal * 4 + state.builtTotal * 18 + state.kills * 30 + Math.floor(state.time);
+    state.score = state.survivedDays * 150 + state.gatheredTotal * 4 + state.builtTotal * 18 + state.kills * 30 + state.driftOpened * 12 + Math.floor(state.time);
     if (p.health <= 0) { p.health = 0; state.over = true; }
   }
 
-  return { state, world, step, gather, build, eat, swing, nearestNode, canAfford, costText, addFloater, setMessage };
+  spawnDrift(2);
+  return { state, world, step, gather, build, eat, swing, nearestNode, canAfford, costText, addFloater, setMessage, spawnDrift };
 }

@@ -14,6 +14,10 @@ Gather by day, build before dusk, and hold the night off:
   cold wound you, berry stew and campfire warmth mend you.
 - **Gathering** — chop pines for wood, chip boulders for stone, pick berry
   thickets and cut reed beds for fiber (E). Nodes regrow over time.
+- **Drift** — every dawn, and often after rain, the ponds wash crates,
+  barrels and corked bottles onto their shores. Open them with E: the
+  contents are rolled fresh each time — timber and stone in a crate,
+  berries and fiber in a barrel, and once in a while a whole sealed stew.
 - **Building** — spend what you gathered on a campfire (1), a lean-to shelter
   (2), palisade fences (3) and standing torches (4), and cook berry stew at a
   fire (5). Eat with Q.
